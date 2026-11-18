@@ -7,8 +7,8 @@
     "dev": "vite build --watch --mode development",
     "dev:dials": "VITE_DIALS=1 vite build --watch --mode development",
     "build": "vite build",
-    "build:firefox": "vite build --config vite.config.firefox.ts",
     "package": "node scripts-package.mjs",
+    "package:firefox": "node scripts-package-firefox.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint \"src/**/*.{ts,tsx}\""
   },

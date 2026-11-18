@@ -99,18 +99,8 @@ async function ensureContentScript(tabId: number): Promise<boolean> {
   if (files.length === 0) return false;
 
   try {
-    if (chrome.scripting?.executeScript) {
-      await chrome.scripting.executeScript({ target: { tabId }, files });
-    } else {
-      // Manifest V2 (Firefox build)
-      await new Promise<void>((resolve, reject) => {
-        chrome.tabs.executeScript(tabId, { file: files[0] }, () => {
-          const err = chrome.runtime.lastError;
-          if (err) reject(new Error(err.message));
-          else resolve();
-        });
-      });
-    }
+    // Chrome and Firefox both run this as Manifest V3, which has the scripting API.
+    await chrome.scripting.executeScript({ target: { tabId }, files });
   } catch (err) {
     // Browser pages (chrome://, the extension store, some PDF viewers) do not allow extensions.
     console.warn('[Raval] Could not inject into this tab:', err instanceof Error ? err.message : err);
