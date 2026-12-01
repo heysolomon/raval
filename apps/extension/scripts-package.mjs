@@ -32,6 +32,10 @@ for (const key of ['name', 'version', 'description']) {
 }
 if (built.action?.default_title !== source.action?.default_title) problems.push('toolbar title does not match manifest.json');
 if (!built.permissions?.includes('downloads')) problems.push('the downloads permission is missing');
+// The store rejects permissions that are asked for but not used, so the build must ask for exactly
+// what manifest.json does (the Vite config adds required ones back, and once added one that was removed).
+const extra = (built.permissions ?? []).filter((p) => !(source.permissions ?? []).includes(p));
+if (extra.length) problems.push(`the build asks for permissions manifest.json does not: ${extra.join(', ')}`);
 const assets = existsSync(join(out, 'assets')) ? readdirSync(join(out, 'assets')) : [];
 if (assets.some((file) => file.startsWith('dev-dials'))) problems.push('this is a development build (it contains the tuning panel)');
 if (problems.length > 0) {

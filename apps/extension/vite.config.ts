@@ -8,7 +8,7 @@ import type { ManifestV3Export } from '@crxjs/vite-plugin';
 const extensionRoot = dirname(fileURLToPath(import.meta.url));
 const sourceManifestPath = join(extensionRoot, 'manifest.json');
 
-const REQUIRED_PERMS = ['downloads', 'tabs', 'activeTab', 'scripting', 'storage'] as const;
+const REQUIRED_PERMS = ['downloads', 'activeTab', 'scripting', 'storage'] as const;
 const REQUIRED_HOST = '<all_urls>';
 
 function loadManifest(): ManifestV3Export {
