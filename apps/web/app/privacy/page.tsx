@@ -33,8 +33,9 @@ function SectionLabel({ label }: { label: string }): JSX.Element {
 const PERMISSIONS = [
   { permission: 'activeTab',  description: 'to inject the measurement overlay into the page you are currently viewing' },
   { permission: 'scripting',  description: 'to run the measurement tools on the active tab' },
+  { permission: '<all_urls>', description: 'to draw the overlay on whichever page you inspect and capture screenshots of it' },
   { permission: 'storage',    description: 'to save your preferences locally' },
-  { permission: 'tabs',       description: 'to capture a screenshot when you use the export feature' },
+  { permission: 'downloads',  description: 'to save the screenshots you take to your Downloads folder' },
 ];
 
 export default function PrivacyPage(): JSX.Element {
@@ -54,21 +55,21 @@ export default function PrivacyPage(): JSX.Element {
           Privacy Policy
         </h1>
         <p style={{ fontSize: '14px', color: 'var(--text-2)', marginBottom: '8px' }}>
-          Last updated: June 2026
+          Last updated: December 2026
         </p>
 
         {/* Overview */}
         <SectionLabel label="Overview" />
         <p style={{ fontSize: '16px', color: 'var(--text-body)', lineHeight: '25.6px', letterSpacing: '-0.01em' }}>
-          Raval is a free, open-source browser extension. This policy explains what data we collect,
-          store, and transmit — which is as little as possible.
+          Raval is a free, open-source browser extension for measuring, inspecting and annotating web
+          pages. This policy explains what data we collect, store, and transmit — which is nothing.
         </p>
 
         {/* Data we collect */}
         <SectionLabel label="Data we collect" />
         <p style={{ fontSize: '16px', color: 'var(--text-body)', lineHeight: '25.6px', letterSpacing: '-0.01em' }}>
           We collect nothing. Raval does not collect, store, or transmit any personally identifiable
-          information, browsing history, or usage data.
+          information, browsing history, or usage data. It makes no network requests.
         </p>
 
         {/* Local storage */}
@@ -87,8 +88,10 @@ export default function PrivacyPage(): JSX.Element {
           >
             chrome.storage
           </code>
-          {' '}— things like your last active mode and guide positions. This data never leaves your
-          device and is not accessible to us or any third party.
+          {' '}— things like your last active mode, guide positions, and the column and spacing settings
+          you save for a website (kept under that site&rsquo;s address). This data never leaves your
+          device and is not accessible to us or any third party. Screenshots you take are saved to your
+          Downloads folder and nowhere else.
         </p>
 
         {/* Permissions */}
