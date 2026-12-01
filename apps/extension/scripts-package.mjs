@@ -3,6 +3,8 @@
 //   pnpm --filter @raval/extension package
 //   pnpm --filter @raval/extension package -- --out <dir>   build and zip somewhere else, to test
 //                                                            without touching the upload in release/
+//   pnpm --filter @raval/extension package -- --bump patch   raise the version first (patch, minor
+//                                                            or major; see scripts-bump.mjs)
 //
 // It never reuses `dist`: that folder is whatever the dev watcher last wrote, which is a
 // development build (it contains the motion tuning panel) and may be stale. This does a
@@ -11,8 +13,12 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bumpArg, bumpVersion } from './scripts-bump.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
+// Before anything reads the version, so the build and the zip's name carry the new one.
+const bump = bumpArg(process.argv);
+if (bump) bumpVersion(root, bump);
 const source = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
 const outArg = process.argv.indexOf('--out');
 const release = outArg > 0 && process.argv[outArg + 1] ? resolve(process.argv[outArg + 1]) : join(root, 'release');

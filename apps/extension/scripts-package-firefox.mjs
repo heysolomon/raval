@@ -2,6 +2,7 @@
 //
 //   pnpm --filter @raval/extension package:firefox
 //   pnpm --filter @raval/extension package:firefox -- --out <dir>   somewhere else, to test
+//   pnpm --filter @raval/extension package:firefox -- --bump patch  raise the version first
 //
 // Firefox loads a content script as a classic script, so it cannot `import` anything: each script
 // is built on its own as one self-contained file (an IIFE). The build goes into its own folder,
@@ -10,9 +11,13 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bumpArg, bumpVersion } from './scripts-bump.mjs';
 import { build } from 'vite';
 
 const root = dirname(fileURLToPath(import.meta.url));
+// Before anything reads the version, so the build and the zip's name carry the new one.
+const bump = bumpArg(process.argv);
+if (bump) bumpVersion(root, bump);
 const manifest = JSON.parse(readFileSync(join(root, 'manifest.firefox.json'), 'utf8'));
 const chrome = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
 const outArg = process.argv.indexOf('--out');
