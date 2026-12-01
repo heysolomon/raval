@@ -33,7 +33,7 @@ import { cancelRegionCapture, isRegionCaptureActive } from './region-capture';
 import { toggleShortcutsPanel, hideShortcutsPanel, isShortcutsPanelOpen } from './shortcuts-panel';
 import { toggleTokenPanel, hideTokenPanel } from './token-panel';
 import {
-  togglePanel, hidePanel, reflectMode, reflectSetting, closeTransientPanelUi, registerModeSwitcher,
+  togglePanel, hidePanel, reflectMode, reflectSetting, closeTransientPanelUi, registerModeSwitcher, registerActiveCheck, toggleLayoutView,
 } from './panel';
 import { markActive } from './frame';
 import { withChromeHidden } from './capture-chrome';
@@ -193,6 +193,7 @@ function switchMode(mode: Mode): void {
 
 // Toolbar clicks switch the mode here directly, without waiting on the background.
 registerModeSwitcher((mode) => switchMode(mode));
+registerActiveCheck(() => state.active);
 
 /** Mode change that starts here (a number key) rather than from the toolbar. */
 function switchModeFromKey(mode: Mode): void {
@@ -311,6 +312,11 @@ function onKeyDown(e: KeyboardEvent): void {
     case 'R':
       claim(e);
       toggleRulersFromKey();
+      break;
+    case 'l':
+    case 'L':
+      claim(e);
+      toggleLayoutView();
       break;
     case 'd':
     case 'D':

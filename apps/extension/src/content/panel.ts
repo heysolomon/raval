@@ -53,6 +53,8 @@ import { clearMeasurements } from './modes/measure';
 import { startRegionCapture, cancelRegionCapture, isRegionCaptureActive } from './region-capture';
 import { loadPanelPosition, savePanelPosition, saveSetting, type PanelPosition } from './storage';
 import { UI, segmentedHTML, setSegmented, swatchHTML, setSwatches } from './tokens';
+import { buildLayoutCard } from './layout/card';
+import { scanLayout } from './layout';
 
 const PANEL_ID = 'raval-panel';
 /** Estimate used only before the toolbar has been measured; the real width follows its buttons. */
@@ -271,7 +273,7 @@ const TOKEN_TYPE_COLORS: Record<Token['type'], string> = {
 
 let panelEl: HTMLElement | null = null;
 let localState: ExtensionState   = { ...DEFAULT_STATE };
-let currentView: 'main' | 'tokens' = 'main';
+let currentView: 'main' | 'tokens' | 'layout' = 'main';
 let moreMenuOpen = false;
 /** Settings card visibility. Hidden at rest; opens on demand or for modes with tools. */
 let trayOpen = false;
@@ -478,6 +480,7 @@ function moreMenuHTML(): string {
       <button data-action="clear-annotations" style="${item}">Clear annotations</button>
       <div style="height:1px;background:${T.borderSubtle};margin:4px 0;"></div>
       <button data-action="tokens" style="${item}">Tokens</button>
+      <button data-action="layout" style="${item}">Layout</button>
       <div style="height:1px;background:${T.borderSubtle};margin:4px 0;"></div>
       <p style="font-size:10px;color:${T.textMuted};padding:6px 12px 8px;margin:0;letter-spacing:-0.01em;">
         <kbd style="font-size:9px;font-family:inherit;background:#f5f5f5;border:1px solid ${T.border};border-bottom-width:2px;border-radius:3px;padding:0 4px;color:${T.textSecondary};">?</kbd> for shortcuts
@@ -550,6 +553,13 @@ function buildPanelHTML(state: ExtensionState): string {
       ">
         ${trayContentHTML(state)}
       </div>
+
+      <!-- Layout card (lazy-filled): the page's columns, spacing scale and rhythm -->
+      <div data-layout-card style="
+        display:none;align-self:flex-end;width:${TOKENS_WIDTH}px;max-width:100%;
+        box-sizing:border-box;transform-origin:top right;
+        overflow:hidden;${surfaceCSS('border-radius:14px;')}
+      "></div>
 
       <!-- Tokens card (lazy-filled) -->
       <div data-tokens-card style="
@@ -827,6 +837,13 @@ export function registerModeSwitcher(fn: (mode: Mode) => void): void {
   switchModeLocally = fn;
 }
 
+/** Whether Raval is running in this page. The background's per-tab flag can outlive a reload; this cannot. */
+let isActiveHere: () => boolean = () => false;
+
+export function registerActiveCheck(fn: () => boolean): void {
+  isActiveHere = fn;
+}
+
 // ─── More menu ────────────────────────────────────────────────────────────────
 
 const MORE_MENU_GAP = 10;
@@ -898,14 +915,16 @@ function setMoreMenuOpen(open: boolean): void {
 
 // ─── View switching (tokens card below toolbar) ───────────────────────────────
 
-function switchView(view: 'main' | 'tokens'): void {
+function switchView(view: 'main' | 'tokens' | 'layout'): void {
   if (!panelEl || currentView === view) return;
 
   const tray = panelEl.querySelector<HTMLElement>('[data-tray]');
   const card = panelEl.querySelector<HTMLElement>('[data-tokens-card]');
-  if (!card) return;
+  const layoutCard = panelEl.querySelector<HTMLElement>('[data-layout-card]');
+  if (!card || !layoutCard) return;
 
   setMoreMenuOpen(false);
+  const hide = (el: HTMLElement): void => { el.style.display = 'none'; el.dataset['open'] = 'false'; };
 
   if (view === 'tokens') {
     currentView = 'tokens';
@@ -929,12 +948,29 @@ function switchView(view: 'main' | 'tokens'): void {
     renderTokenRows();
     updateTokenFilter('all');
 
-    if (tray) { tray.style.display = 'none'; tray.dataset['open'] = 'false'; }
+    if (tray) hide(tray);
+    hide(layoutCard);
     setPresence(card, true);
+  } else if (view === 'layout') {
+    currentView = 'layout';
+    if (!layoutCard.firstElementChild) {
+      const layoutEl = buildLayoutCard();
+      wireHover(
+        layoutEl.querySelector<HTMLElement>('[data-action="back-to-main"]')!,
+        { background: 'rgba(0,0,0,0.07)', color: T.textSecondary },
+        { background: 'transparent',       color: T.textMuted      },
+      );
+      layoutCard.appendChild(layoutEl);
+    }
+    // Read the page each time the card opens: it may have changed since.
+    void scanLayout().then(() => schedulePanelReadjust());
+    if (tray) hide(tray);
+    hide(card);
+    setPresence(layoutCard, true);
   } else {
     currentView = 'main';
-    card.style.display = 'none';
-    card.dataset['open'] = 'false';
+    hide(card);
+    hide(layoutCard);
     applyTray();
   }
 
@@ -1049,7 +1085,7 @@ function hideTooltip(keepWarm = false): void {
 function wireEvents(panel: HTMLElement): void {
   panel.querySelectorAll<HTMLElement>('[data-mode], [data-main-card] [data-tip]').forEach(wireIconHover);
 
-  panel.querySelectorAll<HTMLElement>('[data-action="clear-guides"],[data-action="clear-measurements"],[data-action="clear-annotations"],[data-action="tokens"]').forEach((btn) => {
+  panel.querySelectorAll<HTMLElement>('[data-action="clear-guides"],[data-action="clear-measurements"],[data-action="clear-annotations"],[data-action="tokens"],[data-action="layout"]').forEach((btn) => {
     wireHover(btn, { background: 'rgba(0,0,0,0.04)', color: T.textPrimary }, { background: 'transparent', color: T.textSecondary });
   });
 
@@ -1086,7 +1122,7 @@ function wireEvents(panel: HTMLElement): void {
       // In a tool mode the card opens by itself, so closing it there is a
       // one-off — only remember the choice made in ordinary modes.
       if (!modeNeedsTools(localState.mode)) trayPinned = trayOpen;
-      if (currentView === 'tokens') switchView('main');
+      if (currentView !== 'main') switchView('main');
       applyTray();
       return;
     }
@@ -1124,6 +1160,11 @@ function wireEvents(panel: HTMLElement): void {
       return;
     }
     if (target.closest('[data-action="export-tokens"]')) { exportTokensJson(); return; }
+    if (target.closest('[data-action="layout"]')) {
+      setMoreMenuOpen(false);
+      switchView('layout');
+      return;
+    }
 
     // Region capture is a toggle: click again to back out of selection mode.
     const regionBtn = target.closest('[data-action="region"]') as HTMLElement | null;
@@ -1704,7 +1745,9 @@ export async function showPanel(): Promise<void> {
   if (!localState || typeof localState !== 'object' || !('mode' in localState)) {
     localState = { ...DEFAULT_STATE };
   }
-  if (!localState.active) {
+  // Activate unless this page's script is already running. The background may still think the tab
+  // is active from before a reload; trusting that left a toolbar with no overlay and dead keys.
+  if (!localState.active || !isActiveHere()) {
     localState = await sendMsg({ type: 'ACTIVATE', mode: localState.mode });
     localState.active = true;
   }
@@ -1786,7 +1829,7 @@ export function isPanelElement(el: Element | null): boolean {
 export function reflectMode(mode: Mode): void {
   if (!panelEl) return;
   localState.mode = mode;
-  if (currentView === 'tokens') switchView('main');
+  if (currentView !== 'main') switchView('main');
   updateModeOnly(mode);
   // A toolbar button clicked earlier still has focus, and a key press makes its focus ring
   // show: it would sit on the old tool while the highlight moves to the new one.
@@ -1804,7 +1847,7 @@ export function reflectSetting(key: 'showRulers' | 'showSpacing', value: boolean
 export function closeTransientPanelUi(): boolean {
   if (!panelEl) return false;
   if (moreMenuOpen) { setMoreMenuOpen(false); return true; }
-  if (currentView === 'tokens') { switchView('main'); return true; }
+  if (currentView !== 'main') { switchView('main'); return true; }
   return false;
 }
 
@@ -1823,4 +1866,13 @@ export function toggleTokensView(): void {
   if (!panelEl) void showPanel().then(() => requestAnimationFrame(() => switchView('tokens')));
   else if (currentView === 'tokens') switchView('main');
   else switchView('tokens');
+}
+
+// ─── Layout card ─────────────────────────────────────────────────────────────
+
+/** L: open or close the Layout card, opening Raval's toolbar first if it is closed. */
+export function toggleLayoutView(): void {
+  if (!panelEl) void showPanel().then(() => requestAnimationFrame(() => switchView('layout')));
+  else if (currentView === 'layout') switchView('main');
+  else switchView('layout');
 }

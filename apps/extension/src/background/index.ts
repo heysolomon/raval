@@ -501,8 +501,10 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === 'complete') {
     const state = getTabState(tabId);
     if (state.active) {
-      // Page navigated while Raval was active — re-inject
-      sendToContent(tabId, { type: 'ACTIVATE', mode: state.mode });
+      // Page navigated or reloaded while Raval was active. The new page's script may not be listening
+      // yet at 'complete' (it loads at document_idle), so make sure it is before asking it to start;
+      // a plain send was often lost and Raval stayed off.
+      void ensureContentScript(tabId).then((ok) => { if (ok) void sendToContent(tabId, { type: 'ACTIVATE', mode: state.mode }); });
     }
   }
 });

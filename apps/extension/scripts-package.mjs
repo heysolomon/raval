@@ -1,18 +1,21 @@
 // Builds the extension for release and zips it for the Chrome Web Store.
 //
 //   pnpm --filter @raval/extension package
+//   pnpm --filter @raval/extension package -- --out <dir>   build and zip somewhere else, to test
+//                                                            without touching the upload in release/
 //
 // It never reuses `dist`: that folder is whatever the dev watcher last wrote, which is a
 // development build (it contains the motion tuning panel) and may be stale. This does a
 // clean production build into its own folder, checks it, and writes release/raval-<version>.zip.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const source = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
-const release = join(root, 'release');
+const outArg = process.argv.indexOf('--out');
+const release = outArg > 0 && process.argv[outArg + 1] ? resolve(process.argv[outArg + 1]) : join(root, 'release');
 const out = join(release, 'build');
 const zip = join(release, `raval-${source.version}.zip`);
 

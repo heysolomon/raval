@@ -16,6 +16,8 @@ import { onPageChange } from '../page-scope';
 import { hoverSuppressed } from '../pointer';
 import { getMarkColor, onMarkColor, onMarkColorChange } from '../mark-color';
 import { readSpacing, drawSpacing, type Spacing } from '../spacing';
+import { readContrast, readTarget, type ContrastReading, type TargetReading } from '../a11y/read';
+import { formatRatio, AA_TARGET, AAA_TARGET } from '../a11y/rules';
 
 interface ColorEntry {
   label: string;
@@ -60,6 +62,9 @@ interface InspectState {
   type: TypeEntry[];
   /** Margin, border, padding and radius of the selected element. */
   box: TypeEntry[];
+  /** WCAG checks for the selection: text contrast, and target size when it is clickable. */
+  contrast: ContrastReading | null;
+  target: TargetReading | null;
   /** Element under the pointer when it is not text — gets the size label. */
   hoverEl: Element | null;
   /** Last sampled target, kept so the highlight stays put while the panel is in use. */
@@ -78,6 +83,8 @@ const state: InspectState = {
   textTarget: null,
   type: [],
   box: [],
+  contrast: null,
+  target: null,
   hoverEl: null,
   lastRect: null,
   selected: null,
@@ -265,7 +272,7 @@ const T = UI;
 const FORMATS = ['hex', 'rgb', 'hsl'] as const;
 const PANEL_WIDTH = 248;
 
-const SECTION_KEYS = ['type', 'colors', 'box'] as const;
+const SECTION_KEYS = ['type', 'colors', 'box', 'a11y'] as const;
 type SectionKey = typeof SECTION_KEYS[number];
 /** Re-applies each rendered section's open/closed state; rebuilt with the panel. */
 let sectionAppliers: (() => void)[] = [];
@@ -562,6 +569,96 @@ function refreshPanel(): void {
     for (const b of state.box) body.appendChild(propRow(b.label, b.value));
     panel.appendChild(sectionEl('box', 'Box', null, body));
   }
+
+  const a11y = accessibilitySection();
+  if (a11y) panel.appendChild(a11y);
+}
+
+// ─── Accessibility ────────────────────────────────────────────────────────────
+
+const PASS = '#15803d';
+const FAIL = '#dc2626';
+
+/** A small pass/fail chip: "AA" in green when met, struck through in red when not. */
+function badge(label: string, ok: boolean | null): HTMLSpanElement {
+  const b = document.createElement('span');
+  const colour = ok === null ? T.textMuted : ok ? PASS : FAIL;
+  b.textContent = label;
+  b.title = ok === null ? 'Cannot tell' : ok ? `Meets WCAG ${label}` : `Fails WCAG ${label}`;
+  b.dataset['wcag'] = `${label}:${ok === null ? 'unknown' : ok ? 'pass' : 'fail'}`;
+  b.style.cssText = `
+    display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:4px;
+    font-size:10px;font-weight:600;letter-spacing:0.01em;color:${colour};
+    background:${ok === null ? T.track : ok ? 'rgba(21,128,61,0.1)' : 'rgba(220,38,38,0.1)'};
+    ${ok === false ? 'text-decoration:line-through;' : ''}
+  `;
+  return b;
+}
+
+function noteLine(text: string): HTMLDivElement {
+  const d = document.createElement('div');
+  d.style.cssText = `color:${T.textMuted};font-size:10px;letter-spacing:-0.01em;line-height:1.35;margin:-2px 0 4px;`;
+  d.textContent = text;
+  return d;
+}
+
+/** A label, a value and its WCAG chips on one line. */
+function checkRow(label: string, value: string, chips: HTMLElement[], lead: HTMLElement | null = null): HTMLDivElement {
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;align-items:center;gap:6px;padding:5px 0;';
+  const l = document.createElement('span');
+  l.style.cssText = `color:${T.textSecondary};font-size:11px;letter-spacing:-0.01em;flex:1;`;
+  l.textContent = label;
+  const v = document.createElement('span');
+  v.style.cssText = `color:${T.textPrimary};font-family:${T.mono};font-size:11px;letter-spacing:-0.01em;`;
+  v.textContent = value;
+  row.append(...(lead ? [lead] : []), l, v, ...chips);
+  return row;
+}
+
+const rgbCss = (c: [number, number, number, number]): string => `rgb(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])})`;
+
+function accessibilitySection(): HTMLDivElement | null {
+  const c = state.contrast;
+  const t = state.target;
+  if (!c && !t) return null;
+  const body = document.createElement('div');
+  body.dataset['a11y'] = '';
+  // The worst result decides what the closed section shows.
+  const verdicts: (boolean | null)[] = [];
+
+  if (c?.kind === 'ok') {
+    const r = c.result;
+    // The text in its own colour on its own background, as a preview.
+    const sample = document.createElement('span');
+    sample.textContent = 'Aa';
+    sample.style.cssText = `
+      display:inline-flex;align-items:center;justify-content:center;width:22px;height:16px;border-radius:4px;flex-shrink:0;
+      font-size:10px;font-weight:600;color:${rgbCss(c.text)};background:${rgbCss(c.background)};border:1px solid ${T.border};
+    `;
+    body.appendChild(checkRow('Contrast', formatRatio(r.ratio), [badge('AA', r.aa), badge('AAA', r.aaa)], sample));
+    body.appendChild(noteLine(`${r.large ? 'Large' : 'Body'} text · AA needs ${r.needAA}:1, AAA ${r.needAAA}:1`));
+    verdicts.push(r.aa);
+  } else if (c?.kind === 'unknown') {
+    body.appendChild(checkRow('Contrast', 'Can’t tell', [badge('AA', null)]));
+    body.appendChild(noteLine(`Not measured: ${c.reason}.`));
+    verdicts.push(null);
+  }
+
+  if (t) {
+    const r = t.result;
+    body.appendChild(checkRow('Target', formatDimensions(r.width, r.height), [badge('AA', r.aa), badge('AAA', r.aaa)]));
+    body.appendChild(noteLine(
+      r.aaBy === 'inline' ? 'A link in a line of text: exempt from both'
+        : r.aaBy === 'spacing' ? `Under ${AA_TARGET}×${AA_TARGET}, but nothing else is within its ${AA_TARGET}px circle`
+        : r.aa ? (r.aaa ? `At least ${AAA_TARGET}×${AAA_TARGET}` : `AAA needs ${AAA_TARGET}×${AAA_TARGET}`)
+        : `Needs ${AA_TARGET}×${AA_TARGET}, or more space from its neighbours`,
+    ));
+    verdicts.push(r.aa);
+  }
+
+  const summary = verdicts.includes(false) ? badge('AA', false) : verdicts.includes(null) ? badge('AA', null) : badge('AA', true);
+  return sectionEl('a11y', 'Accessibility', summary, body);
 }
 
 let panelPos = { x: NaN, y: NaN };
@@ -623,6 +720,8 @@ function select(sel: Selection): void {
   state.colors = extractColors(sel.el, !!sel.range);
   state.type = sel.range ? extractTypography(sel.el) : [];
   state.box = extractBox(sel.el);
+  state.contrast = readContrast(sel.el, sel.range);
+  state.target = readTarget(sel.el);
   refreshPanel();
   // A panel that is opening appears in place; only one that is already open glides.
   if (!wasOpen) panelSpring.reset();

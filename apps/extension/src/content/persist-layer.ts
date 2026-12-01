@@ -8,6 +8,7 @@ import { paintPlacedGuides, isGuidesVisible, getGuides } from './modes/guides';
 import { checkPage, startPageTracking, stopPageTracking } from './page-scope';
 import { paintPinnedMeasurements } from './modes/measure';
 import { paintAnnotations } from './modes/annotate';
+import { paintLayout } from './layout';
 import { removeLabel } from './labels';
 import { addRenderer } from './frame';
 
@@ -84,6 +85,9 @@ function renderPersist(): void {
 
   // Before painting, so nothing from the previous page is drawn on a new one.
   checkPage();
+
+  // The page's grid underneath everything placed on it.
+  paintLayout(persistCtx);
 
   if (isGuidesVisible()) {
     paintPlacedGuides(persistCtx, persistLabels);

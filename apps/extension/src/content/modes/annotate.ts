@@ -17,6 +17,7 @@ import { setCursorResolver, refreshCursor } from '../cursor';
 import { addRenderer, markActive } from '../frame';
 import { inkPath } from '../ink';
 import { getMarkColor, markRgba, onMarkColor, onMarkColorChange } from '../mark-color';
+import { pickAnchor, attach, follow, type Anchor } from './note-anchor';
 
 export type AnnotateTool = 'measure' | 'note' | 'arrow' | 'pen';
 
@@ -139,6 +140,11 @@ interface NoteAnn {
   font?: string;
   /** Rotation in degrees about the top-left corner. Notes that were never rotated keep the default tilt. */
   angle?: number;
+  /**
+   * What the note was written on. It follows that element when the layout moves; x and y are kept
+   * up to date from it. Replaced, never edited in place, so undo's shallow copies stay true.
+   */
+  anchor?: Anchor<Element> | null;
 }
 
 interface ArrowAnn {
@@ -179,7 +185,7 @@ interface AnnotateState {
   draftArrow: { x1: number; y1: number; x2: number; y2: number } | null;
   draftStroke: { x: number; y: number }[];
   /** Draft note stores document coords. */
-  noteDraft: { x: number; y: number; el: HTMLTextAreaElement; color: string; size: number; font: NoteFontId } | null;
+  noteDraft: { x: number; y: number; el: HTMLTextAreaElement; color: string; size: number; font: NoteFontId; on: Element | null } | null;
 }
 
 /** Size callouts are always lettered in the first face. */
@@ -615,6 +621,17 @@ function drawNoteControls(ctx: CanvasRenderingContext2D, note: NoteAnn): void {
   ctx.strokeStyle = markRgba(0.6);
   ctx.lineWidth = 1;
 
+  // Faintly, what the note is attached to and follows
+  const on = note.anchor?.el;
+  if (on?.isConnected) {
+    const r = on.getBoundingClientRect();
+    ctx.save();
+    ctx.strokeStyle = markRgba(0.35);
+    ctx.setLineDash([2, 3]);
+    ctx.strokeRect(Math.round(r.left) + 0.5, Math.round(r.top) + 0.5, Math.round(r.width) - 1, Math.round(r.height) - 1);
+    ctx.restore();
+  }
+
   // Outline the note you would move, turned the way the note is
   ctx.save();
   ctx.translate(b.x, b.y);
@@ -790,8 +807,40 @@ function createNoteEl(note: NoteAnn): HTMLDivElement {
   return el;
 }
 
+/** The element a note written at this viewport point belongs to, or null for none. */
+function anchorAt(clientX: number, clientY: number): Element | null {
+  const stack = document.elementsFromPoint(clientX, clientY);
+  const i = pickAnchor(stack.map((el) => {
+    const r = el.getBoundingClientRect();
+    return { tag: el.tagName, raval: isRavalElement(el), width: r.width, height: r.height };
+  }), { width: window.innerWidth, height: window.innerHeight });
+  return i >= 0 ? stack[i]! : null;
+}
+
+/** Attach a note to `el` where it now is on the page. */
+function anchorTo(el: Element | null, x: number, y: number): Anchor<Element> | null {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return attach(el, x, y, toPageX(r.left), toPageY(r.top));
+}
+
+/** Notes follow what they were written on. One whose element is gone or hidden stays where it was last seen. */
+function followAnchors(): void {
+  for (const item of state.items) {
+    if (item.kind !== 'note' || !item.anchor || item.id === noteDrag?.id) continue;
+    const { el } = item.anchor;
+    if (!el.isConnected) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) continue;
+    const at = follow(item.anchor, toPageX(r.left), toPageY(r.top));
+    item.x = at.x;
+    item.y = at.y;
+  }
+}
+
 function syncNotePositions(): void {
   if (!noteLayer) return;
+  followAnchors();
   for (const item of state.items) {
     if (item.kind !== 'note') continue;
     const el = noteLayer.querySelector<HTMLElement>(`[data-ann-id="${item.id}"]`);
@@ -810,7 +859,7 @@ function commitNoteDraft(discardEmpty = false): void {
   if (!draft) return;
   const text = draft.el.value.trim();
   const color = draft.color;
-  const { x, y, size, font } = draft;
+  const { x, y, size, font, on } = draft;
   draft.el.remove();
   state.noteDraft = null;
   if (!text) {
@@ -818,7 +867,7 @@ function commitNoteDraft(discardEmpty = false): void {
     return;
   }
   remember();
-  state.items.push({ id: uid(), kind: 'note', x, y, text, color, size, font });
+  state.items.push({ id: uid(), kind: 'note', x, y, text, color, size, font, anchor: anchorTo(on, x, y) });
   rebuildNoteDom();
 }
 
@@ -871,7 +920,8 @@ function startNoteAt(clientX: number, clientY: number): void {
   ta.addEventListener('input', fit);
   noteLayer.style.pointerEvents = 'none';
   noteLayer.appendChild(ta);
-  state.noteDraft = { x, y, el: ta, color, size: noteSize, font: noteFont };
+  // Attached to what it is written on: the point the click was made, just below the note's top.
+  state.noteDraft = { x, y, el: ta, color, size: noteSize, font: noteFont, on: anchorAt(clientX, clientY + 8) };
   // Said once: how to finish or abandon a note from the keyboard.
   if (!noteKeysExplained) {
     noteKeysExplained = true;
@@ -1073,6 +1123,9 @@ function onMouseUp(e: MouseEvent): void {
   }
   if (noteDrag) {
     if (!noteDrag.moved) history.pop();
+    // Dropped: it now belongs to whatever it was dropped on.
+    const dropped = noteDrag.moved ? findNote(noteDrag.id) : null;
+    if (dropped) dropped.anchor = anchorTo(anchorAt(toViewX(dropped.x), toViewY(dropped.y) + 8), dropped.x, dropped.y);
     noteDrag = null;
     return;
   }

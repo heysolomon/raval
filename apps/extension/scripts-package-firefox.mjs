@@ -1,6 +1,7 @@
 // Builds the extension for Firefox and zips it for addons.mozilla.org.
 //
 //   pnpm --filter @raval/extension package:firefox
+//   pnpm --filter @raval/extension package:firefox -- --out <dir>   somewhere else, to test
 //
 // Firefox loads a content script as a classic script, so it cannot `import` anything: each script
 // is built on its own as one self-contained file (an IIFE). The build goes into its own folder,
@@ -14,7 +15,8 @@ import { build } from 'vite';
 const root = dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(readFileSync(join(root, 'manifest.firefox.json'), 'utf8'));
 const chrome = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
-const release = join(root, 'release');
+const outArg = process.argv.indexOf('--out');
+const release = outArg > 0 && process.argv[outArg + 1] ? resolve(process.argv[outArg + 1]) : join(root, 'release');
 const out = join(release, 'firefox-build');
 const zip = join(release, `raval-firefox-${manifest.version}.zip`);
 

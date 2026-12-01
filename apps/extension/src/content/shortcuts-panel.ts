@@ -153,6 +153,7 @@ function buildHTML(): string {
     `)}
 
     ${section('General', `
+      ${row(['L'], 'Layout — the page’s columns, spacing scale and rhythm')}
       ${row(['S'], 'Capture full screenshot')}
       ${row(['?'], 'Show / hide shortcuts')}
       ${row(['Esc'], 'Close Raval')}
