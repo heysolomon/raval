@@ -62,6 +62,25 @@ export async function getGithubStars(): Promise<number | null> {
 }
 
 /**
+ * The listing's own record in the data the store embeds in its page:
+ * `"<id>","<icon>","<name>",…,["productivity/developer",null,7],1,null,32,…`. The number
+ * after the category and two flags is the user count. Anchoring on the extension id keeps it
+ * from picking up a related extension listed on the same page.
+ */
+function usersFromData(html: string, id: string): number | null {
+  const start = html.indexOf(`"${id}","https://`);
+  if (start === -1) return null;
+  const match = /\["[\w/]+",null,\d+\],(?:null|\d+),(?:null|\d+),(\d+),/.exec(html.slice(start, start + 4000));
+  return match?.[1] ? Number(match[1]) : null;
+}
+
+/** "31 users" as the page once showed it. Google stopped rendering it, so this is the fallback. */
+function usersFromText(html: string): number | null {
+  const match = /([\d,]+)\+? users?\b/.exec(html);
+  return match?.[1] ? Number(match[1].replace(/,/g, '')) : null;
+}
+
+/**
  * The Chrome Web Store has no public API, so this reads the user count off the
  * listing page. If Google changes that page the number disappears rather than
  * showing something wrong.
@@ -72,11 +91,18 @@ export async function getChromeUsers(): Promise<number | null> {
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; RavalSite/1.0)', 'Accept-Language': 'en' },
       next: { revalidate: REVALIDATE },
     });
-    if (!res.ok) return null;
-    const match = /([\d,]+)\+? users?\b/.exec(await res.text());
-    if (!match?.[1]) return null;
-    const users = Number(match[1].replace(/,/g, ''));
-    return Number.isFinite(users) ? users : null;
+    if (!res.ok) {
+      console.warn(`[stats] Chrome Web Store answered ${res.status}`);
+      return null;
+    }
+    const html = await res.text();
+    const id = CHROME_STORE_URL.split('/').pop() ?? '';
+    const users = usersFromData(html, id) ?? usersFromText(html);
+    if (users === null || !Number.isFinite(users)) {
+      console.warn('[stats] Chrome Web Store page had no user count; the page layout may have changed');
+      return null;
+    }
+    return users;
   } catch {
     return null;
   }
